@@ -12,15 +12,8 @@
 .ani-fold:focus-visible { outline: 2px solid var(--SmartThemeBodyColor); outline-offset: 1px; }
 .ani-body, .ani-native-content > textarea.text_pole { box-sizing: border-box; width: 100%; min-width: 0; resize: vertical; }
 .ani-card-bottom { display: flex; gap: 5px; align-items: center; justify-content: flex-end; }
-.ani-options { margin-top: 10px; }
-.ani-options .checkbox_label { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.ani-position-row { margin: 12px 0; }
-.ani-in-chat { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.ani-in-chat > .checkbox_label { flex: 0 1 auto; }
-.ani-depth, .ani-interval { width: 4.5em; margin: 0; }
-.ani-role { width: auto; max-width: 100%; margin: 0; }
-.ani-as { white-space: nowrap; }
-.ani-options :disabled { opacity: .5; }
+/* Option layout comes from SillyTavern's native classes, just like the first item. */
+.ani-insertion-counter { font-weight: 600; color: var(--SmartThemeQuoteColor); }
 .ani-switch { grid-column: 1; grid-row: 1; z-index: 1; position: relative; display: inline-flex; align-items: center; justify-content: center; width: 2.8em; min-height: 2.1em; cursor: pointer; }
 .ani-switch input, .ani-switch-caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .ani-switch-track { box-sizing: border-box; display: block; position: relative; width: 2.2em; height: 1.2em; border: 1px solid var(--SmartThemeBorderColor); border-radius: 1em; background: var(--SmartThemeBlurTintColor); }
@@ -31,3 +24,4 @@
 .ani-switch input:disabled + .ani-switch-track { opacity: .45; cursor: default; }
 .ani-remove, .ani-add { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .ani-switch-track::before { transition: none; } }
+

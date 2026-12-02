@@ -1,4 +1,5 @@
 import { setFloatingPrompt } from '../../../authors-note.js';
+import { getTokenCountAsync } from '../../../tokenizers.js';
 import { PREFIX, integer, globalState, chatState, hasChat, reconcile, prompts, newItem, itemSettings, setItemInterval, setItemEnabled } from './model.js';
 
 const context = () => SillyTavern.getContext();
@@ -7,6 +8,17 @@ let syncing = false;
 let mounted = false;
 let foldSequence = 0;
 let optionSequence = 0;
+const insertionCounters = new Map();
+
+function updateInsertionCounters() {
+    const count = (context().chat ?? []).filter(message => message.is_user).length;
+    for (const [counter, item] of insertionCounters) {
+        const interval = integer(item.interval, 1);
+        const remaining = count === 0 ? interval : (interval - count % interval) % interval;
+        counter.textContent = !item.enabled || interval === 0 ? '(비활성화)'
+            : interval === 1 ? '0' : String(remaining);
+    }
+}
 
 function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -46,6 +58,7 @@ function synchronize(render = false, newChat = false) {
         if (hasChat(ctx)) setFloatingPrompt();
         refreshPrompts();
         if (render) renderLists();
+        updateInsertionCounters();
         updateNativeToggles();
     } finally {
         syncing = false;
@@ -115,7 +128,7 @@ function renderCard(scope, item, owner) {
     // The rendered owner is checked so events from an old chat cannot edit a new one.
     const editable = () => owner.items.includes(item)
         && (scope !== 'chat' || hasChat(context())) && state(scope) === owner;
-    const changed = () => { save(scope); refreshPrompts(); };
+    const changed = () => { save(scope); refreshPrompts(); updateInsertionCounters(); };
     title.addEventListener('input', () => {
         if (!editable()) return;
         item.title = title.value;
@@ -139,9 +152,24 @@ function renderCard(scope, item, owner) {
         if (!editable()) return;
         item.text = body.value;
         changed();
+        clearTimeout(tokenTimer);
+        tokenTimer = setTimeout(updateTokenCount, 300);
     });
+    const tokenRow = element('div', 'extension_token_counter');
+    const tokenCount = element('span', 'ani-token-count', '0');
+    tokenRow.append(element('span', '', '토큰:'), document.createTextNode(' '), tokenCount);
+    let tokenTimer;
+    async function updateTokenCount() {
+        const text = body.value;
+        try {
+            const count = text ? await getTokenCountAsync(text) : 0;
+            if (body.value === text && editable()) tokenCount.textContent = String(count);
+        } catch {
+            if (body.value === text) tokenCount.textContent = '—';
+        }
+    }
+    void updateTokenCount();
     const bottom = element('div', 'ani-card-bottom');
-    const options = element('div', 'ani-options');
     const scanLabel = element('label', 'checkbox_label ani-scan-label');
     const scan = element('input', 'ani-scan');
     scan.type = 'checkbox';
@@ -152,9 +180,11 @@ function renderCard(scope, item, owner) {
         changed();
     });
     scanLabel.append(scan, element('span', '', '월드인포를 스캔 대상에 포함'));
-    options.append(scanLabel);
-    const frequencyRow = element('label', 'ani-in-chat ani-position-row');
-    const interval = element('input', 'text_pole textarea_compact widthNatural ani-interval');
+    const frequencyRow = element('div', 'flex-container');
+    const frequencyLabel = element('label', 'flex-container flexNoGap flexFlowColumn');
+    const interval = element('input', 'text_pole widthUnset ani-interval');
+    interval.id = `ani-interval-${++optionSequence}`;
+    frequencyLabel.htmlFor = interval.id;
     interval.type = 'number';
     interval.min = '0';
     interval.max = '9999';
@@ -183,17 +213,18 @@ function renderCard(scope, item, owner) {
         updateInterval();
     });
     updateInterval();
-    frequencyRow.append(element('span', '', '삽입 빈도'), interval, element('span', '', '회마다 · 0은 끄기'));
-    options.append(frequencyRow);
+    frequencyLabel.append(element('span', '', '삽입 빈도'), element('small', '', '(0 = 비활성화, 1 = 항상)'));
+    frequencyRow.append(frequencyLabel, interval);
     const positions = element('div', 'floating_prompt_radio_group ani-positions');
     const radioName = `ani-position-${++optionSequence}`;
     let inChatRow;
     for (const [value, text] of [[2, '메인 프롬프트 전/스토리 문자열'], [0, '메인 프롬프트 이후 / 스토리 문자열'], [1, '채팅 내 @ Depth']]) {
-        const row = element('div', 'ani-position-row');
-        const label = element('label', 'checkbox_label');
+        const label = element('label', value === 1 ? 'checkbox_label alignItemsCenter' : 'checkbox_label');
         const radio = element('input', 'ani-position');
         radio.type = 'radio';
         radio.name = radioName;
+        radio.id = `${radioName}-${value}`;
+        label.htmlFor = radio.id;
         radio.value = value;
         radio.checked = item.position === value;
         radio.addEventListener('change', () => {
@@ -203,9 +234,8 @@ function renderCard(scope, item, owner) {
             changed();
         });
         label.append(radio, element('span', '', text));
-        row.append(label);
-        positions.append(row);
-        if (value === 1) inChatRow = row;
+        positions.append(label);
+        if (value === 1) inChatRow = label;
     }
     const depth = element('input', 'text_pole textarea_compact widthNatural ani-depth');
     depth.type = 'number';
@@ -242,9 +272,7 @@ function renderCard(scope, item, owner) {
         depth.disabled = role.disabled = item.position !== 1;
     }
     updatePlacement();
-    inChatRow.classList.add('ani-in-chat');
     inChatRow.append(depth, element('span', 'ani-as', '~처럼'), role);
-    options.append(positions);
     const remove = element('button', 'menu_button ani-remove', '삭제');
     remove.type = 'button';
     remove.addEventListener('click', () => {
@@ -258,7 +286,17 @@ function renderCard(scope, item, owner) {
     });
     bottom.append(remove);
     const content = element('div', 'ani-content');
-    content.append(body, options, bottom);
+    // Match the native note's flat control structure and classes so the same
+    // theme rules size and space both cards, including the depth/role row.
+    content.append(body, tokenRow, scanLabel, positions, frequencyRow);
+    if (scope === 'chat') {
+        const counterRow = element('span');
+        const counter = element('span', 'ani-insertion-counter');
+        counterRow.append(element('span', '', '다음 삽입까지 사용자 입력:'), document.createTextNode(' '), counter);
+        insertionCounters.set(counter, item);
+        content.append(element('br'), counterRow);
+    }
+    content.append(bottom);
     foldControl(top, content, () => item.collapsed, collapsed => {
         if (!editable()) return;
         item.collapsed = collapsed;
@@ -270,6 +308,7 @@ function renderCard(scope, item, owner) {
 
 function renderLists() {
     const ctx = context();
+    insertionCounters.clear();
     for (const [scope, section] of sections) {
         section.list.replaceChildren();
         const available = scope === 'common' || hasChat(ctx);
@@ -289,6 +328,7 @@ function renderLists() {
         }
     }
     updateNativeToggles();
+    updateInsertionCounters();
 }
 
 function updateNativeToggles() {
@@ -381,6 +421,10 @@ function initialize() {
         ctx.eventSource.on(event, () => synchronize(true, true));
     }
     ctx.eventSource.on(ctx.eventTypes.GENERATION_AFTER_COMMANDS, () => synchronize());
+    for (const event of new Set([ctx.eventTypes.MESSAGE_SENT, ctx.eventTypes.MESSAGE_DELETED,
+        ctx.eventTypes.MESSAGE_UPDATED].filter(Boolean))) {
+        ctx.eventSource.on(event, updateInsertionCounters);
+    }
     synchronize(true);
 }
 
@@ -388,3 +432,4 @@ const ctx = context();
 ctx.eventSource.on(ctx.eventTypes.APP_READY, initialize);
 // Extension reloads can happen after APP_READY.
 globalThis.jQuery(initialize);
+
